@@ -249,3 +249,13 @@ def test_annul_waits_for_active_students(db_path) -> None:
     assert _query(db_path, "SELECT COUNT(*) FROM sessions") == [(0,)]
     with closing(storage.connect(db_path)) as conn:
         assert storage.annul_all(conn) is None
+
+
+def test_summary_offers_pdf_not_json(db_path) -> None:
+    """Підсумок: кнопка «Завантажити мої результати (PDF)» з правильним PDF; JSON-експорту в меню більше немає."""
+    at = _exam(_start(db_path), "pre", right=4)
+    at = _exam(_to_post(_train(_run(at.button(key="choose_q_agent").click()))), "post", right=7)
+    buttons = at.get("download_button")
+    assert [b.proto.label for b in buttons] == ["📄 Завантажити мої результати (PDF)"]
+    assert at.session_state.pdf_bytes.startswith(b"%PDF")
+    assert "Експорт моїх даних" not in str(at.sidebar)
