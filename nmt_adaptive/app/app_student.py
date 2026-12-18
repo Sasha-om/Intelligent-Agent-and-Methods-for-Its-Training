@@ -4,7 +4,6 @@
 Streamlit перезапускає цей файл на кожен клік, тому весь стан — у st.session_state,
 а логіка — у app/session.py і app/storage.py (їх тестує pytest без браузера).
 """
-import json
 import random
 import sqlite3
 import sys
@@ -29,6 +28,7 @@ from core.pilot_design import exam_subtopics   # noqa: E402
 from core.agent import QAgent         # noqa: E402
 from core.item_latex import option_markdown, question_view   # noqa: E402
 from core.walkthrough import walkthrough   # noqa: E402
+from app.report_pdf import build_pdf   # noqa: E402
 from core.items import load_bank      # noqa: E402
 
 CONSENT_TEXT = """
@@ -410,6 +410,7 @@ def page_summary() -> None:
     """Підсумок сесії: тести «вхід → вихід» (режим порівняння), тренування, прогрес за днями."""
     st.subheader("Підсумок")
     show_exam_scores()
+    results_pdf_button()       # одразу під балами, щоб не шукати під довгим розбором
     show_exam_review()
     live = st.session_state.get("live")
     if live is not None and live.results:
@@ -434,6 +435,20 @@ def page_summary() -> None:
 
 
 # ----------------------------------------------------------------------------- 9. мої дані
+def results_pdf_button() -> None:
+    """Кнопка «Завантажити мої результати (PDF)»: тести з розбором, тренування, помилки. PDF перебудовується
+    лише тоді, коли в базі з'явилися нові відповіді (інакше — з пам'яті сесії)."""
+    code = st.session_state.code
+    with db() as conn:
+        data = storage.student_data(conn, code)
+    stamp = (code, sum(len(s["answers"]) + len(s["test_answers"]) for s in data.get("sessions", [])))
+    if st.session_state.get("pdf_stamp") != stamp:
+        st.session_state.update(pdf_stamp=stamp, pdf_bytes=build_pdf(data, get_bank()))
+    st.download_button("📄 Завантажити мої результати (PDF)", st.session_state.pdf_bytes,
+                       file_name=f"nmt_результати_{code}.pdf", mime="application/pdf", key="results_pdf")
+    st.caption("На спільному комп'ютері видали файл із «Завантажень» після перегляду.")
+
+
 def show_exam_review() -> None:
     """Розбір вхідного і вихідного тестів: кожне завдання, твоя і правильна відповідь, для помилок — розв'язок."""
     tests = [("Вхідний тест", st.session_state.get("pre_test")), ("Вихідний тест", st.session_state.get("post_test"))]
@@ -474,7 +489,7 @@ def show_exam_scores() -> None:
 
 
 def sidebar_my_data() -> None:
-    """Меню «Мої дані»: експорт (JSON) і видалення з підтвердженням."""
+    """Меню «Мої дані»: код, вихід і видалення з підтвердженням (PDF з результатами — у підсумку)."""
     code = st.session_state.get("code")
     if not code:
         return
@@ -483,11 +498,6 @@ def sidebar_my_data() -> None:
     st.sidebar.write(f"Код: **{shown}**")
     if st.sidebar.button("Вийти (наступний учень)", key="logout"):
         logout()
-    with db() as conn:
-        data = storage.student_data(conn, code)
-    st.sidebar.download_button("Експорт моїх даних", json.dumps(data, ensure_ascii=False, indent=2),
-                               file_name=f"nmt_{code}.json", mime="application/json", key="export")
-    st.sidebar.caption("На спільному комп'ютері видали файл із «Завантажень» після перегляду.")
     sure = st.sidebar.checkbox("Так, видалити все назавжди", key="delete_sure")
     if st.sidebar.button("Видалити мої дані", key="delete", disabled=not sure):
         with db() as conn:
